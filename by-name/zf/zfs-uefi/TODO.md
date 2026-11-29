@@ -176,18 +176,25 @@ that is missing is `\Select`. Two things are worth noting:
   `\Windows\System32\config` is a small directory — exactly the case that is
   stored as a microzap — while `System32` (which yielded `ntoskrnl.exe`) is
   far too big for one.
-- The hive on the dataset is byte-identical to the image's (9,699,328
-  bytes; an earlier value of 8,650,752 was a file left truncated by an
-  interrupted `xcopy` and has been replaced), so a short file is not the
-  explanation either. That leaves two candidates: `\Select` really is absent
-  from that hive, or `zfs.efi` hands Quibble wrong data for the cells holding
-  the root key's subkey list.
+- The hive on the dataset is byte-identical to the image's (9,699,328 bytes;
+  an earlier value of 8,650,752 was a file left truncated by an interrupted
+  `xcopy` and has been replaced), and that file really does contain the key:
+  `strings -el` finds 20 occurrences of `Select` in it. So the hive is not
+  missing anything — what Quibble receives from the reader is wrong.
+- A format gap does not explain it either: the reader implements microzap
+  (`mzap_lookup`/`mzap_list`) and accepts `com.delphix:embedded_data`, with
+  `BP_IS_EMBEDDED` handled in `dnode_read()`. The two `invalid zap_type=0`
+  warnings are therefore failed reads, not unsupported formats.
 
-Next: parse the image's hive root key and confirm `Select` is there (`strings
--el` is not enough — walk the `nk` record and its subkey list), and make
-Quibble's `hive->FindKey` errors name the key they were looking for so the next
-boot says which lookup fails. If `Select` is present in the image's hive, the
-bug is in the reader's read path for that file rather than in the hive.
+Next: instrument the read path rather than the boot path — log the object
+number and offset when `zap_lookup()` prints `invalid zap_type`, and log short
+reads and the size reported in `GetInfo`. Quibble sizes the hive buffer from
+that file info and then reads the file in one go, so a wrong size or a short
+read truncates the hive exactly this way: the base block and the root cell at
+the start of the file still parse, while key cells further in read as zeros.
+That will say whether the fault is the reported file size or the block reads;
+reading the same file from a pool created by Linux `zfs` (which
+`native-reader.nix` already produces) is the control for it.
 
 ### Working notes on the boot path itself
 
