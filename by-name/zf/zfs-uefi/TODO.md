@@ -154,17 +154,20 @@ Booting the exported pool alone in OVMF gives, on the firmware console:
 ```
 ZFS: invalid zap_type=0
 ZFS: invalid zap_type=0
-Loaded ntoskrnl.exe at fff8f8000000000
-Booting NT version 10.0.19041.1288
-driver registry returned EFI_NOT_FOUND
+Loaded ntoskrnl.exe at ffff808000000000.
+Booting NT version 10.0.19041.1288.
+hive->FindKey returned EFI_NOT_FOUND
 load_registry returned EFI_NOT_FOUND
 boot returned EFI_NOT_FOUND
 ```
 
 So the whole EFI half now works end to end — Quibble starts `zfs.efi`, the
 reader opens the bootfs dataset, reads
-`\Windows\System32\ntoskrnl.exe` (10.8 MB) and starts it — and the failure has
-moved to opening the SYSTEM hive. Two things are worth noting:
+`\Windows\System32\ntoskrnl.exe` (10.8 MB) and starts it. `load_registry` in
+Quibble (`src/boot.cpp`) then opens `system32\config\SYSTEM`, calls
+`OpenHive`, `hive->FindRoot` and only then looks up `Select`; the first three
+print their own error and none did, so the hive opens and parses and the key
+that is missing is `\Select`. Two things are worth noting:
 
 - The `invalid zap_type=0` warnings come from `zap_lookup()` in
   `src/engine/zfsimpl.c`, which prints them when a directory ZAP's first word
@@ -173,17 +176,18 @@ moved to opening the SYSTEM hive. Two things are worth noting:
   `\Windows\System32\config` is a small directory — exactly the case that is
   stored as a microzap — while `System32` (which yielded `ntoskrnl.exe`) is
   far too big for one.
-- `driver registry`/`load_registry` are Quibble's messages, not `zfs.efi`'s,
-  so `EFI_NOT_FOUND` is the file open failing, and the failure is specific to
-  the hive path rather than to the dataset or the pool.
+- The hive on the dataset is byte-identical to the image's (9,699,328
+  bytes; an earlier value of 8,650,752 was a file left truncated by an
+  interrupted `xcopy` and has been replaced), so a short file is not the
+  explanation either. That leaves two candidates: `\Select` really is absent
+  from that hive, or `zfs.efi` hands Quibble wrong data for the cells holding
+  the root key's subkey list.
 
-Next experiment: force `\Windows\System32\config` out of microzap by adding
-enough entries to it that ZFS converts the ZAP to the fat format, then export
-and boot again. If the warnings disappear and the hive opens, the microzap
-read path (or its interaction with a pool written by OpenZFS on Windows 2.4.4)
-is the bug to fix; the other candidate is that this tree is from an aborted
-`xcopy` (many `Access denied` files, including some under `config`) rather than
-a complete `DISM` apply.
+Next: parse the image's hive root key and confirm `Select` is there (`strings
+-el` is not enough — walk the `nk` record and its subkey list), and make
+Quibble's `hive->FindKey` errors name the key they were looking for so the next
+boot says which lookup fails. If `Select` is present in the image's hive, the
+bug is in the reader's read path for that file rather than in the hive.
 
 ### Working notes on the boot path itself
 
