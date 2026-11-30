@@ -166,3 +166,46 @@ the start of the list take screenshots at 2–4 s, not 12 s.
   `\Windows\INF` read, `Calling KiSystemStartup`.
 - Not verified: anything in Windows after the handoff; the completeness of the
   dataset tree; whether `OpenZFS.sys` is loaded.
+
+## Session log
+
+Chronology of the experiment, so the next session knows what was already ruled
+out. Everything below is either committed or in the host artifacts above.
+
+**2026-11-28 — install side.** Windows 10 21H2 Enterprise Eval installed in
+`win10.qcow2` from `win10-21h2.iso` with `autounattend.xml`; OpenZFS on Windows
+2.4.4rc9 installed and a `tank8` pool created on `zfs8.img` (ESP at 1 MiB,
+pool in partition 2). First ZFS datasets mounted from a real Windows guest.
+
+**2026-11-29 — boot side.**
+- First host-side extraction of `install.wim` (wimlib), `zfs.efi` pinned and
+  built, ESP assembled with quibble + `zfs.efi` + `freeldr.ini`.
+- Boot stopped at `hive->FindKey returned EFI_NOT_FOUND`; instrumented reader
+  and loader in throwaway builds, proved the reader byte-exact
+  (`big read obj 98304 off 0 len 9699328 fnv 8ae22de3`) and the hive itself
+  guilty: `install.wim`'s root has no `HardwareConfig`.
+- Replaced it with `reg save HKLM\SYSTEM` from the installed system, imported
+  the `OpenZFS` service (`Start=0`, `Type=1`, `Boot Bus Extender`,
+  `zfs_boot_import=2`), `zpool set bootfs=tank8/win`, exported.
+- Next stop: `ext-ms-win-ntos-ksr-l1-1-1.dll not found in API set array`.
+  Extracted `apisetschema.dll`, found all twelve `ext-ms-win-ntos-*` entries
+  have empty hosts and only `...-ksr-l1-1-3` exists while `ntfs.sys` and
+  `fvevol.sys` import `...-ksr-l1-1-1`; parsed `ntoskrnl.exe` (3085 exports, no
+  `PiDq*`).
+- Wrote the repo-local fix `by-name/qu/quibble/apisets.patch`, built it, and
+  booted it: ~30 more images load past `fvevol.sys`, the hive, NLS files and
+  `\Windows\INF` are read, and the loader prints `Calling KiSystemStartup`.
+  Committed and pushed as `e1577a78`.
+- Kernel then hangs. Wrote up the state, found the hive-size discrepancy
+  (10,633,216 B on disk vs 10,747,904 B prepared), and corrected an earlier
+  over-read claim about `OpenZFS.sys`; pushed as `cd5e9dda`.
+
+**2026-11-30 — capture and shutdown.** This file added; `TODO.md` aligned with
+it. Work is committed, the tree is clean and no VM holds the disk images.
+
+Shutdown note: the machine could not be powered off from this session.
+`sudo` is unusable (`must be owned by uid 0 and have the setuid bit set`),
+`systemctl poweroff` and `login1.PowerOff` are refused with
+`InteractiveAuthorizationRequired`, and `pkexec` has no controlling terminal.
+Power the machine off manually; nothing needs to be finished first.
+
