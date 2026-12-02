@@ -24,6 +24,7 @@ else
   }:
   with (import ./private.nix { inherit pkgs; });
 let
+  packages = import ./packages.nix { inherit pkgs on-nur-search inputs; };
   base = {
     # The `lib`, `modules`, and `overlays` names are special
     lib = import ./lib { inherit pkgs; }; # functions
@@ -32,21 +33,11 @@ let
     homeModules = import ./home-modules; # Home Manager modules
     overlays = import ./overlays; # nixpkgs overlays
   }
-  // import ./packages.nix { inherit pkgs on-nur-search inputs; }
+  // packages
   // rec {
-    aria2 = v3override (
-      pkgs.aria2.overrideAttrs (old: {
-        patches = (old.patches or [ ]) ++ [
-          (pkgs.fetchpatch {
-            name = "fix patch aria2 fast.patch";
-            url = "https://github.com/agalwood/aria2/commit/baf6f1d02f7f8b81cd45578585bdf1152d81f75f.patch";
-            hash = "sha256-bLGaVJoHuQk9vCbBg2BOG79swJhU/qHgdkmYJNr7rIQ=";
-          })
-        ];
-      })
-    );
+    aria2_patched = packages.aria2_patched;
     aria2-wrapped = pkgs.callPackage ./by-name/ar/aria2-wrapped/package.nix {
-      aria2 = aria2;
+      aria2 = aria2_patched;
     };
     fetchurlAria2 = pkgs.callPackage ./by-name/fe/fetchurlAria2/package.nix {
       aria2 = aria2-wrapped;
@@ -159,7 +150,7 @@ let
               paths = with self; [
                 chatbox
                 nurl_patched
-                aria2
+                aria2_patched
                 aria2-wrapped
                 openssh_hpn
                 caddy
