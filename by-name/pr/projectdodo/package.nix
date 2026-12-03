@@ -13,9 +13,6 @@
     rev = "2992bc31895df705cccd57d820d76527b33a4b8a";
     hash = "sha256-z84ckiBKTNSofs9FbUfRVKNWeEnvFg/yhboeTpVgs+4=";
   },
-  # Update 3.0.3: the preparation recompiles the game's code as that update has
-  # it and refuses the base game's 1.0.0 ExeFS, so both parts of the dump are
-  # required. The base game alone is not enough to build.
   updateNsp ? fetchurlAria2 {
     url = "https://ia600403.us.archive.org/28/items/v-animal_crossing_new_horizons_v2228224/v-animal_crossing_new_horizons_v2228224.nsp";
     hash = "sha256-T6ll/GngJnxuRzl6fdLIHHhkf6igit37uu4tdFgU4RQ=";
