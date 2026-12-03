@@ -197,7 +197,7 @@ services.displayManager.autoLogin.user = "alice";
 environment.cutefish.excludePackages = [ pkgs.cutefish-video-player ];
 ```
 
-Reef is installed by default on x86_64 and aarch64 from Cutefish’s Debian binaries.
+Reef is installed by default on x86_64 and aarch64 from Cutefish's Debian binaries.
 Add `pkgs.cutefish-reef` to `environment.cutefish.excludePackages` to omit it.
 
 The desktop has four VM tests, all on a virtio GPU in QEMU with a screenshot:

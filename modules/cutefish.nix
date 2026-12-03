@@ -19,7 +19,12 @@ let
   # Components come from the NUR overlay. Importing only this module still
   # builds them from the same expressions.
   cu =
-    if pkgs ? cutefish-core && pkgs ? cutefish-reef && pkgs ? xdg-desktop-portal-cutefish then
+    if
+      pkgs ? cutefish-core
+      && pkgs ? cutefish-compositor
+      && pkgs ? cutefish-reef
+      && pkgs ? xdg-desktop-portal-cutefish
+    then
       pkgs
     else
       pkgs.callPackage ../pkgs/desktops/cutefish/scope.nix { };
