@@ -33,10 +33,6 @@
   makeWrapper,
   wrapGAppsHook3,
   fetchurlAria2,
-  # The source contains no game code. Code generation recompiles the guest's
-  # default.xex and EAWebkit.xex, and runtime setup extracts the full game from
-  # the same disc image. discImage defaults to the archive.org copy; override
-  # it with your own image, e.g.
   #   skate3recomp.override { discImage = /path/to/Skate\ 3.iso; }
   # or pass the two executables from an extracted disc instead:
   #   skate3recomp.override {
