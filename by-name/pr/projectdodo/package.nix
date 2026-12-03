@@ -21,9 +21,6 @@
     hash = "sha256-T6ll/GngJnxuRzl6fdLIHHhkf6igit37uu4tdFgU4RQ=";
   },
 }:
-# The launcher plus the player Nix builds, pinned to the dump above: the launcher
-# extracts it, prepares the game folder and plays it with the bundled player, so
-# nothing is compiled on the player's machine.
 projectdodo-launcher.override {
   withPlayer = true;
   game = {
