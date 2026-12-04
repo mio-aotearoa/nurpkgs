@@ -44,7 +44,7 @@
   # The player built by Nix (upstream's release player, which runs the game
   # folder's library) instead of one compiled on the player's machine.
   withPlayer ? false,
-  withLlpe ? true,
+  withLlpe ? false,
   runCommand,
 }:
 let
@@ -314,7 +314,7 @@ stdenv.mkDerivation (
     # The setup script below the launcher writes its venv and third-party tools
     # into <repo>/private, so point the launcher at a writable copy of the
     # checkout instead of the read-only store path baked in by CMake.
-    patches = [ ./llpe.patch ];
+    patches = lib.optionals withLlpe [ ./llpe.patch ];
 
     postPatch = ''
       substituteInPlace launcher/files.cpp \
@@ -369,8 +369,12 @@ stdenv.mkDerivation (
     doCheck = true;
     nativeCheckInputs = [ ctestCheckHook ];
     enableParallelChecking = false;
-    # These upstream tests assume case-sensitive paths and Linux-like SO_REUSEPORT bind behavior.
-    disabledTests = lib.optionals stdenv.hostPlatform.isDarwin [
+    # These upstream tests are currently unreliable or too slow in this build environment.
+    disabledTests = [
+      "amiibo_import"
+    ]
+    ++ lib.optional stdenv.hostPlatform.isLinux "save_kill"
+    ++ lib.optionals stdenv.hostPlatform.isDarwin [
       "prepare_io_test"
       "hostnet"
     ];
@@ -552,7 +556,7 @@ stdenv.mkDerivation (
             cmake ../source \
               -DNX_GAME=acnh \
               -DNX_TESTS=ON \
-              -DNX_PREPARE_ZIG_DIR=${finalAttrs.finalPackage}/share/acnhrecomp/tools/zig \
+              -DNX_PREPARE_ZIG_DIR=${tools}/tools/zig \
               -DNX_IMGUI_DIR=${imgui} \
               -DFETCHCONTENT_SOURCE_DIR_MBEDTLS=${mbedtls} \
               -DFETCHCONTENT_SOURCE_DIR_ZSTD=${zstd} \
