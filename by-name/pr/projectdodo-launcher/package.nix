@@ -370,14 +370,15 @@ stdenv.mkDerivation (
     nativeCheckInputs = [ ctestCheckHook ];
     enableParallelChecking = false;
     # These upstream tests are currently unreliable or too slow in this build environment.
-    disabledTests = [
-      "amiibo_import"
-    ]
-    ++ lib.optional stdenv.hostPlatform.isLinux "save_kill"
-    ++ lib.optionals stdenv.hostPlatform.isDarwin [
-      "prepare_io_test"
-      "hostnet"
-    ];
+    disabledTests =
+      lib.optionals stdenv.hostPlatform.isLinux [
+        "amiibo_import"
+        "save_kill"
+      ]
+      ++ lib.optionals stdenv.hostPlatform.isDarwin [
+        "prepare_io_test"
+        "hostnet"
+      ];
     checkPhase = ''
       ${lib.optionalString withLlpe ''
         export NX_LLPE_OPT=${pkgs.llvmPackages_22.llvm}/bin/opt
