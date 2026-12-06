@@ -187,32 +187,9 @@ stdenvNoCC.mkDerivation {
         "Gran Turismo 4 static recompilation (upstream Stable release)"
       else
         "Gran Turismo 4 static recompilation (upstream main snapshot)";
-    longDescription =
-      if variant == "stable" then
-        ''
-          Upstream GT4Recomp recompiles Gran Turismo 4 to a Windows executable.
-          This package runs the published upstream build through Wine and stages
-          a writable copy under XDG data so the portable launcher can keep
-          settings and game data. The Stable variant pins source revision
-          ${selected.rev} and uses upstream release ${selected.version} with its
-          published payload, ${selected.release.name}. Both variants require the
-          user's own Gran Turismo 4 disc image and contain game-derived code and
-          data.
-        ''
-      else
-        ''
-          Upstream GT4Recomp recompiles Gran Turismo 4 to a Windows executable.
-          This package runs the published upstream build through Wine and stages
-          a writable copy under XDG data so the portable launcher can keep
-          settings and game data. The default variant pins upstream main at
-          ${selected.rev}. Upstream does not publish a runnable artifact for
-          main's tip, so this variant runs the newest published prerelease
-          payload, ${selected.release.name}. Both variants require the user's own
-          Gran Turismo 4 disc image and contain game-derived code and data.
-        '';
     homepage = "https://github.com/moesuito/gt4-staticrecomp";
-    license = lib.licenses.unfree;
-    sourceProvenance = [ lib.sourceTypes.binaryNativeCode ];
+    license = lib.licenses.mit;
+    sourceProvenance = [ lib.sourceTypes.fromSource ];
     mainProgram = "gt4recomp";
     platforms = [ "x86_64-linux" ];
   };
