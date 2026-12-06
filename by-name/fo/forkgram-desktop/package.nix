@@ -15,9 +15,16 @@
   rustc,
   writeShellScript,
   writeShellScriptBin,
+  writeShellApplication,
   coreutils,
   findutils,
-  nix-update-script,
+  git,
+  python3,
+  nix,
+  nix-update,
+  nix-prefetch-git,
+  nixfmt-rfc-style,
+  cacert,
 }:
 
 let
@@ -30,6 +37,38 @@ let
     src = ./widget-cargo;
     hash = "sha256-NAjFvRuwebJ3sWVNhnEfyzBa3i8MTFG3lHJ7f3Keqb4=";
   };
+
+  # Revisions Forkgram's Telegram/build/prepare/prepare.py checks out. ./update.py
+  # regenerates the block below whenever it bumps the app source.
+  # BEGIN pinned-deps
+  pins = {
+    tgOwt = {
+      version = "0-unstable-2026-12-01";
+      rev = "a9aea5d1b0bb02a9646941906d671186e9b8bace";
+      hash = "sha256-qbwgGaLuwSod72XH61xwUQGYfmP9jiqtjznGACQl71g=";
+    };
+    tinyasr = {
+      version = "0.1.0-unstable-2026-11-25";
+      rev = "e034289132667fa8e87dd8d474a4dc59d447b2dc";
+      hash = "sha256-7dLdnG+XDUqfY5zned139Jk80sMcl0VduXx1MCyRYwc=";
+    };
+    tinylid = {
+      version = "0.1.0-unstable-2026-11-23";
+      rev = "dc720ee2289ff0cbf5959a888294be1b928ac072";
+      hash = "sha256-TkcjSxOD2fCSXPLwhI7aHKNgEakmUAm6DGlMpLxSuRQ=";
+    };
+    tmath = {
+      version = "0.1.0-unstable-2026-12-04";
+      rev = "07d318749f99f6fb876d94191fb816595eb32eb3";
+      hash = "sha256-Ce1x3Xhawp0h5wSi3GDwrxDMD7jMCIXygvD5XwFSOKs=";
+    };
+    tmarkdown = {
+      version = "0.1.0-unstable-2026-12-04";
+      rev = "dd7cf4866be733acc1e22becc257143f4720c198";
+      hash = "sha256-CUKGiB0XCuGtEI50Ebmkr4aIX1GH+FdC8PpeunYGxU4=";
+    };
+  };
+  # END pinned-deps
 
   mkSpeechCrate =
     {
@@ -88,17 +127,13 @@ let
 
   tinyasr = mkSpeechCrate {
     pname = "tinyasr";
-    version = "0.1.0-unstable-2026-11-25";
-    rev = "e034289132667fa8e87dd8d474a4dc59d447b2dc";
-    hash = "sha256-7dLdnG+XDUqfY5zned139Jk80sMcl0VduXx1MCyRYwc=";
+    inherit (pins.tinyasr) version rev hash;
     lockFile = ./tinyasr/Cargo.lock;
     buildCdylib = true;
   };
   tinylid = mkSpeechCrate {
     pname = "tinylid";
-    version = "0.1.0-unstable-2026-11-23";
-    rev = "dc720ee2289ff0cbf5959a888294be1b928ac072";
-    hash = "sha256-TkcjSxOD2fCSXPLwhI7aHKNgEakmUAm6DGlMpLxSuRQ=";
+    inherit (pins.tinylid) version rev hash;
     lockFile = ./tinylid/Cargo.lock;
     buildCdylib = true;
   };
@@ -107,23 +142,21 @@ let
     (builtins.head (lib.filter (p: lib.getName p == "tg_owt") telegram-desktop.unwrapped.buildInputs))
     .overrideAttrs
       (old: {
-        version = "0-unstable-2026-12-01";
+        inherit (pins.tgOwt) version;
         src = fetchFromGitHub {
           owner = "desktop-app";
           repo = "tg_owt";
-          rev = "a9aea5d1b0bb02a9646941906d671186e9b8bace";
+          inherit (pins.tgOwt) rev hash;
           fetchSubmodules = true;
-          hash = "sha256-qbwgGaLuwSod72XH61xwUQGYfmP9jiqtjznGACQl71g=";
         };
       });
 
   tmath = stdenv.mkDerivation {
     pname = "tmath-c";
-    version = "0.1.0-unstable-2026-12-04";
+    inherit (pins.tmath) version;
     src = fetchgit {
       url = "https://github.com/desktop-app/tmath.git";
-      rev = "07d318749f99f6fb876d94191fb816595eb32eb3";
-      hash = "sha256-Ce1x3Xhawp0h5wSi3GDwrxDMD7jMCIXygvD5XwFSOKs=";
+      inherit (pins.tmath) rev hash;
     };
     nativeBuildInputs = [
       cargo
@@ -164,11 +197,10 @@ let
 
   tmarkdown = stdenv.mkDerivation {
     pname = "tmarkdown-c";
-    version = "0.1.0-unstable-2026-12-04";
+    inherit (pins.tmarkdown) version;
     src = fetchgit {
       url = "https://github.com/desktop-app/tmarkdown.git";
-      rev = "dd7cf4866be733acc1e22becc257143f4720c198";
-      hash = "sha256-CUKGiB0XCuGtEI50Ebmkr4aIX1GH+FdC8PpeunYGxU4=";
+      inherit (pins.tmarkdown) rev hash;
     };
     nativeBuildInputs = [
       cargo
@@ -295,12 +327,30 @@ let
       '';
 
       passthru = (previousAttrs.passthru or { }) // {
-        updateScript = nix-update-script {
-          attrPath = "forkgram-desktop.unwrapped";
-          extraArgs = [
-            "--override-filename"
-            "by-name/fo/forkgram-desktop/package.nix"
+        updateScript = writeShellApplication {
+          name = "update-forkgram-desktop";
+          runtimeInputs = [
+            git
+            python3
+            nix
+            nix-update
+            nix-prefetch-git
+            cargo
+            rustc
+            nixfmt-rfc-style
           ];
+          text = ''
+            export UPDATE_NIX_ATTR_PATH="forkgram-desktop.unwrapped"
+            export SSL_CERT_FILE="${cacert}/etc/ssl/certs/ca-bundle.crt"
+            exec python3 ${./update.py} "$@"
+          '';
+        };
+
+        # update.py reads fixed-output hashes from Nix itself, so it can
+        # refresh the pinned sources without building the whole desktop app.
+        fixedOutputs = {
+          tgOwtSrc = tgOwt.src;
+          inherit widgetHelperCargoDeps;
         };
       };
 
