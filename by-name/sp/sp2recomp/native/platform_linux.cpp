@@ -300,10 +300,17 @@ namespace {
 
 bool video_available() { return g_video.load(); }
 
+// Only X11 and Wayland can host a Vulkan surface here; SDL's dummy driver (SDL_VIDEODRIVER=dummy) cannot.
+bool windowing_driver() {
+    if (!video_available()) return false;
+    const char* driver = SDL_GetCurrentVideoDriver();
+    return driver && (std::strcmp(driver, "x11") == 0 || std::strcmp(driver, "wayland") == 0);
+}
+
 }  // namespace
 
 void* create_window() {
-    if (!video_available()) return nullptr;  // no display: the Vulkan backend gets a headless surface instead
+    if (!windowing_driver()) return nullptr;  // no display: the Vulkan backend gets a headless surface instead
     run_on_main([] {
         if (g_window) return;
         int w = 1280, h = 720;
@@ -505,7 +512,7 @@ void* vulkan_get_instance_proc_addr() {
 // SDL picks the window-system extension for us; without a display, VK_EXT_headless_surface keeps a real surface (and
 // therefore a present-capable queue) available to the renderer.
 const char* vulkan_surface_extension() {
-    if (!video_available()) return "VK_EXT_headless_surface";
+    if (!windowing_driver()) return "VK_EXT_headless_surface";
     const char* driver = SDL_GetCurrentVideoDriver();
     if (driver && std::strcmp(driver, "wayland") == 0) return "VK_KHR_wayland_surface";
     return "VK_KHR_xlib_surface";
