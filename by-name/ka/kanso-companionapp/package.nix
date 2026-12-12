@@ -1,23 +1,20 @@
 {
-  lib,
-  rustPlatform,
-  fetchFromGitHub,
-  nix-update-script,
-  pkg-config,
-  makeWrapper,
-  stdenv,
+  addDriverRunpath,
   apple-sdk_14,
-  libxkbcommon,
-  wayland,
-  libGL,
-  vulkan-loader,
-  gtk3,
-  alsa-lib,
-  libudev-zero,
+  fetchFromGitHub,
+  lib,
+  libglvnd,
   libx11,
   libxcursor,
   libxi,
+  libxkbcommon,
   libxrandr,
+  nix-update-script,
+  pkg-config,
+  rustPlatform,
+  stdenv,
+  vulkan-loader,
+  wayland,
 }:
 
 rustPlatform.buildRustPackage (finalAttrs: {
@@ -37,88 +34,54 @@ rustPlatform.buildRustPackage (finalAttrs: {
   cargoRoot = "companion";
   buildAndTestSubdir = finalAttrs.cargoRoot;
 
-  cargoLock = {
-    lockFile = "${finalAttrs.src}/companion/Cargo.lock";
-    outputHashes = {
-      "accesskit_atspi_common-0.21.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "accesskit_macos-0.27.2" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "accesskit_unix-0.24.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "accesskit_windows-0.35.2" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "naga-30.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "parley_engine-0.12.0" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-core-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-edit-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-gpu-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-highlights-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-image-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-justify-0.1.0" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-kit-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-media-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-motion-0.1.0" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-spell-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-staging-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-taffy-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-text-0.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "rune-tiny-skia-path-0.11.4" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "sctk-adwaita-0.10.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "wgpu-hal-30.0.1" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-      "winit-0.30.13" = "sha256-QEcLR1zshSyzQsfmvCVsVZ0aflvb51MdnjzBU0CXXpk=";
-    };
-  };
+  cargoHash = "sha256-wHXXdNYdJV2mtrd2Z3XrX5enF/3ET/Xut7I6yspgyW0=";
 
   cargoBuildFlags = [
-    "-p"
+    "--package"
     "kanso-companion"
   ];
+  cargoTestFlags = finalAttrs.cargoBuildFlags;
 
-  nativeBuildInputs = [ pkg-config ];
+  nativeBuildInputs = [
+    pkg-config
+  ]
+  ++ lib.optionals stdenv.hostPlatform.isLinux [ addDriverRunpath ];
 
   buildInputs =
-    lib.optionals stdenv.hostPlatform.isDarwin [ apple-sdk_14 ]
-    ++ lib.optionals stdenv.hostPlatform.isLinux [
-      libxkbcommon
-      wayland
-      libGL
-      vulkan-loader
-      gtk3
-      alsa-lib
-      libudev-zero
-      libx11
-      libxcursor
-      libxi
-      libxrandr
-    ];
+    lib.optional stdenv.hostPlatform.isDarwin apple-sdk_14
+    ++ lib.optional stdenv.hostPlatform.isLinux libxkbcommon;
 
   postPatch = ''
-    # rune-text's fonts module reads Inter fonts from a sibling `rune` crate via a
-    # relative path (../../../rune/assets/...). Nix's cargo vendor flattens each
-    # crate into its own versioned directory, so reconstruct that relative layout.
-    mkdir -p "$cargoDepsCopy/rune/assets"
-    cp "$cargoDepsCopy"/rune-0.0.1/crates/rune/assets/Inter-*.ttf "$cargoDepsCopy/rune/assets/"
+    # rune-text embeds fonts from a sibling Rune crate using the upstream
+    # workspace layout. Cargo vendors the crates into versioned directories.
+    mkdir "$cargoDepsCopy/source-git-0/rune"
+    ln -sr "$cargoDepsCopy"/source-git-0/rune-[0-9]*/assets "$cargoDepsCopy/source-git-0/rune/assets"
   '';
 
-  # The upstream suite needs a live Switch over USB MTP; only the unit tests
-  # that run without hardware are meaningful here.
-  doCheck = false;
-
+  # Winit and wgpu load these libraries at runtime.
   postFixup = lib.optionalString stdenv.hostPlatform.isLinux ''
-    patchelf $out/bin/kanso-companion --add-rpath ${lib.makeLibraryPath [
-      libGL
-      vulkan-loader
-      wayland
-      libxkbcommon
-    ]}
+    patchelf --add-rpath "${
+      lib.makeLibraryPath [
+        libglvnd
+        libx11
+        libxcursor
+        libxi
+        libxrandr
+        vulkan-loader
+        wayland
+      ]
+    }" "$out/bin/kanso-companion"
+    addDriverRunpath "$out/bin/kanso-companion"
   '';
 
   passthru.updateScript = nix-update-script { };
 
   meta = with lib; {
-    description = "Kanso Companion - desktop installer and SD/USB transfer tool for the Kanso Switch 2 launcher";
+    description = "Desktop installer and SD/USB transfer tool for the Kanso Switch 2 launcher";
     homepage = "https://github.com/v0lumehi/kanso";
     downloadPage = "https://github.com/v0lumehi/kanso/releases";
     license = licenses.mit;
     mainProgram = "kanso-companion";
-    platforms = platforms.unix;
+    platforms = platforms.linux ++ platforms.darwin;
   };
 })
