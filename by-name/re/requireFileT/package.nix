@@ -25,4 +25,5 @@ if hash == "" then
 else
   requireFile {
     inherit name hash message;
+    hashMode = "recursive";
   }
