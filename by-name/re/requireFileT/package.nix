@@ -1,13 +1,8 @@
 { pkgs, requireFile }:
 {
   id ? "",
-  url ? "magnet:?xt=urn:btih:${id}",
   hash,
-  name ?
-    if (builtins.match ".*xt=urn:bt[im]h:([^&]{64}|[^&]{40}).*" url) == null then
-      "bittorrent"
-    else
-      "bittorrent-" + builtins.head (builtins.match ".*xt=urn:bt[im]h:([^&]{64}|[^&]{40}).*" url),
+  name ? id,
   message ? null,
   ...
 }@args:
