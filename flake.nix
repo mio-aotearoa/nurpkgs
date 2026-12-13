@@ -50,6 +50,7 @@
             "python-2.7.18"
           ];
         };
+      inherit (nixpkgs) lib;
     in
     rec {
       # Built by nova-nix on Windows from the repository root:
@@ -83,7 +84,15 @@
         };
       packages = forAllSystems (
         system:
-        builtins.mapAttrs (_: v: if nixpkgs.lib.isDerivation v then v else null) legacyPackages.${system}
+        builtins.mapAttrs (
+          _: v:
+          if
+            lib.isDerivation v || (lib.isAttrs v && lib.lists.all lib.isDerivation (builtins.attrValues v))
+          then
+            v
+          else
+            null
+        ) legacyPackages.${system}
       );
       nixosModules = import ./modules;
       homeModules = import ./home-modules;
