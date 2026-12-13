@@ -17,7 +17,6 @@ else
   requireFile {
     inherit name;
     hash = hash;
-    url = url;
     message =
       if message != null then
         message
