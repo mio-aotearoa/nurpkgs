@@ -7,15 +7,13 @@
   ...
 }@args:
 if hash == "" then
-  pkgs.fetchtorrent {
-    inherit url;
-    hash = "";
-    backend = "transmission";
-    config = {
-      "peer-limit-global" = 1000;
-      "peer-limit-per-torrent" = 500;
-    };
-  }
+  pkgs.runCommand name { } ''
+    echo "This package requires a large file that cannot be fetched automatically." >&2
+    echo "Please download it (magnet: ${url}) and add it to the Nix store," >&2
+    echo "or override the package's requireFileT argument to fetch it automatically" >&2
+    echo "(e.g. use fetch.${name} or pass fetch.<package>)." >&2
+    exit 1
+  ''
 else
   requireFile {
     inherit name;
