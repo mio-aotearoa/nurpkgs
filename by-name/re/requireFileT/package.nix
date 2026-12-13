@@ -19,7 +19,7 @@
 }@args:
 if hash == "" then
   runCommand name { } ''
-    echo ${lib.escapeShellArgs message} >&2
+    echo ${lib.escapeShellArg message} >&2
     exit 1
   ''
 else
