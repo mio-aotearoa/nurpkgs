@@ -13,6 +13,10 @@
 
       nix store add --name ${name} <file or a directory>
 
+    Or:
+
+      nix-store --add-fixed --recursive sha256 <file or a directory>
+
     Or override the package's argument.
   '',
   ...
