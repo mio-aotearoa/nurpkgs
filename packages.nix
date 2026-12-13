@@ -80,7 +80,7 @@ let
           ...
         }@args:
         pkgs.fetchtorrent (
-          builtins.removeAttrs (
+          removeAttrs (
             args
             // {
               inherit url name;
