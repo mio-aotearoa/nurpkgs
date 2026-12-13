@@ -8,7 +8,7 @@
 }@args:
 if hash == "" then
   pkgs.runCommand name { } ''
-    echo "This package requires a file." >&2
+    echo "This package requires a file or a directory." >&2
     echo "Please get it and add it to the Nix store," >&2
     echo "or override the package's argument"
     exit 1
@@ -22,10 +22,10 @@ else
         message
       else
         ''
-          This package requires a file.
+          This package requires a file or a directory.
           Please get it and add it to the Nix store:
 
-            nix-store --add-fixed sha256 <file>
+            nix-store --add-fixed sha256 <file or a directory>
 
           Or override the package's argument.
         '';
