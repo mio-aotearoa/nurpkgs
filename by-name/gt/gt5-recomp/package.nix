@@ -259,7 +259,6 @@ stdenv.mkDerivation {
     homepage = "https://github.com/MormonFTP-hub/gt5-recomp";
     license = with lib.licenses; [
       mit
-      unfree
     ];
     mainProgram = "gt5-recomp";
     platforms = [
