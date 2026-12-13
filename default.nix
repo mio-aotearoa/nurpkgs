@@ -35,7 +35,7 @@ else
     }
     // packages
     // rec {
-      fetch = import ./packages.nix {
+      __fetch = import ./packages.nix {
         inherit pkgs inputs;
         on-nur-search = false;
         fetchMode = true;
