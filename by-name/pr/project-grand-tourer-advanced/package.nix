@@ -2,6 +2,7 @@
   lib,
   clangStdenv,
   fetchgit,
+  fetchurl,
   cmake,
   ninja,
   pkg-config,
@@ -12,10 +13,11 @@
   vulkan-headers,
   vulkan-loader,
   makeWrapper,
-  ps3dec,
   rpcs3,
   requireFileT,
   p7zip,
+  gt6bces01893,
+  gameFiles ? gt6bces01893,
   generatedGameData ? null,
 }:
 
@@ -28,13 +30,6 @@ let
     hash = "sha256-3qpjoy2lu59mtqWqiwiTN9X/ONgep5yE95cEzkA+Mxs=";
   };
 
-  # GT6 disc ISO (Europe, BCES01893). Taken by default; the full recompilation
-  # pipeline runs during the build.
-  gt6Iso = requireFileT {
-    id = "4FB0A20D13220A02369CB5218074539F3D310A10";
-    hash = "sha256-2BKYTt/WyT9RR0h94LyxH1lwnb7Qz4JCeh6He70Jj7g=";
-  };
-
   # Python with ps3recomp tool dependencies for the lift pipeline.
   python = python3.withPackages (ps: [
     ps.pycryptodome
@@ -43,6 +38,14 @@ let
     ps.tabulate
     ps.tqdm
   ]);
+
+  # RPCS3 game patches for BCES01893 01.22, used by tools/rpcs3_patches.py to
+  # generate the port's run-time switches and insn-patches.
+  rpcs3PatchYml = fetchurl {
+    name = "rpcs3-gt6-patch.yml";
+    url = "https://raw.githubusercontent.com/illusionyy/rpcs3-game-patch/main/patch.yml";
+    hash = "sha256-IBiK8TLxVO1PqMA9AhuP3r5MOr/wEglWozrHr/+UaKs=";
+  };
 in
 clangStdenv.mkDerivation {
   pname = "project-grand-tourer-advanced";
@@ -72,6 +75,15 @@ clangStdenv.mkDerivation {
     patch -d ps3recomp -p1 --forward --silent \
       < ${./ps3recomp-linux-live-draw-stubs.patch}
 
+    # The movie-post path uses a Windows-only D3D11 converter; on Linux use a
+    # no-op stub so the SPU fallback is always taken.
+    cp ${./gt6_movie_gpu.h} gt6_movie_gpu.h
+    cp ${./gt6_linux_stubs.h} gt6_linux_stubs.h
+    printf '\n#include "gt6_linux_stubs.h"\n' >> main.cpp
+
+    # Guard the Windows-only timing calls in gt6_movie_post.h.
+    patch -p0 --forward --silent < ${./gt6_movie_post-linux.patch}
+
     ${lib.optionalString (generatedGameData != null) ''
       # Use pre-lifted game data provided by the caller.
       cp -a ${generatedGameData}/recompiled/. recompiled/
@@ -79,92 +91,125 @@ clangStdenv.mkDerivation {
     ''}
 
     ${lib.optionalString (generatedGameData == null) ''
-      echo "=== GT6 full pipeline from disc ISO ==="
+            echo "=== GT6 full pipeline from game dump ==="
 
-      # 1. Decrypt the disc ISO with ps3dec (disc key for BCES01893 Europe).
-      echo "--- Step 1: Decrypt disc ISO ---"
-      mkdir -p "$TMPDIR/decrypted"
-      ISO_FILE=$(ls ${gt6Iso}/*.iso | head -1)
-      ${lib.getExe ps3dec} "$ISO_FILE" --dk F06F68C49FE3A3245FC2316138F8E523 \
-        -o "$TMPDIR/decrypted" -s || {
-        echo "ps3dec failed" >&2
-        exit 1
-      }
-      DECRYPTED_ISO=$(ls "$TMPDIR/decrypted/"*_decrypted.iso | head -1)
-      echo "Decrypted ISO: $DECRYPTED_ISO"
+            # 1. Locate EMAIN.SELF in the game dump (directory or ISO).
+            echo "--- Step 1: Locate EMAIN.SELF ---"
+            mkdir -p "$TMPDIR/gamedata"
+            if [ -d ${lib.escapeShellArg (toString gameFiles)} ]; then
+              EMAIN_SELF="$(find ${lib.escapeShellArg (toString gameFiles)} -type f -name EMAIN.SELF -print -quit)"
+              if [ -z "$EMAIN_SELF" ]; then
+                echo "EMAIN.SELF not found in game dump" >&2
+                exit 1
+              fi
+              cp "$EMAIN_SELF" "$TMPDIR/gamedata/EMAIN.SELF"
+              # Keep a reference to the PS3_GAME directory for runtime assets.
+              PS3GAME_DIR="$(find ${lib.escapeShellArg (toString gameFiles)} -type d -name PS3_GAME -print -quit)"
+              if [ -n "$PS3GAME_DIR" ]; then
+                echo "$PS3GAME_DIR" > "$TMPDIR/ps3game-path"
+              fi
+            else
+              ISO_FILE=${lib.escapeShellArg (toString gameFiles)}
+              ${lib.getExe p7zip} x "$ISO_FILE" \
+                "PS3_GAME/USRDIR/EMAIN.SELF" -o"$TMPDIR/gamedata" || {
+                echo "7z extraction failed" >&2
+                exit 1
+              }
+              if [ ! -f "$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.SELF" ]; then
+                echo "EMAIN.SELF not found after extraction" >&2
+                exit 1
+              fi
+              mv "$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.SELF" "$TMPDIR/gamedata/EMAIN.SELF"
+            fi
 
-      # 2. Extract EMAIN.SELF from the decrypted ISO.
-      echo "--- Step 2: Extract EMAIN.SELF ---"
-      mkdir -p "$TMPDIR/gamedata/PS3_GAME/USRDIR"
-      ${lib.getExe p7zip} x "$DECRYPTED_ISO" \
-        "PS3_GAME/USRDIR/EMAIN.SELF" -o"$TMPDIR/gamedata" || {
-        echo "7z extraction failed" >&2
-        exit 1
-      }
-      if [ ! -f "$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.SELF" ]; then
-        echo "EMAIN.SELF not found after extraction" >&2
-        exit 1
-      fi
+            # Verify the SELF has a valid SCE header (magic 0x53434500).
+            MAGIC=$(dd if="$TMPDIR/gamedata/EMAIN.SELF" bs=1 count=4 2>/dev/null | od -An -tx1 | tr -d ' ')
+            if [ "$MAGIC" != "53434500" ]; then
+              echo "EMAIN.SELF has no valid SCE header (got: $MAGIC)." >&2
+              echo "The game dump does not contain a usable GT6 SELF." >&2
+              exit 1
+            fi
 
-      # Verify the SELF has a valid SCE header (magic 0x53434500). If the disc
-      # key is wrong, the decrypted sectors are garbage and the SELF header
-      # will be missing, so fail early with a clear message.
-      MAGIC=$(dd if="$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.SELF" bs=1 count=4 2>/dev/null | od -An -tx1 | tr -d ' ')
-      if [ "$MAGIC" != "53434500" ]; then
-        echo "EMAIN.SELF has no valid SCE header (got: $MAGIC)." >&2
-        echo "The disc key does not work for this ISO pressing." >&2
-        echo "This nix-store ISO (MD5 b90f58e24f72e460d8c543623cb9247a) differs" >&2
-        echo "from the redump (MD5 5e871429fa7284de1131d039616d74bb)." >&2
-        echo "Provide a redump-matching ISO or use generatedGameData." >&2
-        exit 1
-      fi
+            # 2. Decrypt EMAIN.SELF -> EMAIN.elf with RPCS3's CLI.
+            # RPCS3 carries the SELF decryption keys; no firmware is needed for
+            # APP-type SELFs (it prints "Missing Firmware" but succeeds).
+            echo "--- Step 2: Decrypt EMAIN.SELF with RPCS3 ---"
+            export HOME="$TMPDIR/rpcs3home"
+            mkdir -p "$HOME"
+            printf '9FF234B190B48AFE5AD0D89BBC864724\n' | env TMPDIR=/tmp ${lib.getExe rpcs3} --decrypt \
+              "$TMPDIR/gamedata/EMAIN.SELF" || true
+            if [ ! -f "$TMPDIR/gamedata/EMAIN.elf" ]; then
+              echo "RPCS3 SELF decryption failed: EMAIN.elf not produced" >&2
+              exit 1
+            fi
+            mkdir -p game
+            cp "$TMPDIR/gamedata/EMAIN.elf" game/EMAIN.ELF
+            echo "EMAIN.ELF ready: $(wc -c < game/EMAIN.ELF) bytes"
 
-      # 3. Decrypt EMAIN.SELF -> EMAIN.ELF with RPCS3's CLI.
-      # RPCS3 carries the SELF decryption keys; no firmware is needed for
-      # APP-type SELFs (it prints "Missing Firmware" and still decrypts).
-      echo "--- Step 3: Decrypt EMAIN.SELF with RPCS3 ---"
-      export HOME="$TMPDIR/rpcs3home"
-      mkdir -p "$HOME"
-      echo "" | ${lib.getExe rpcs3} --decrypt \
-        "$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.SELF" || true
-      if [ ! -f "$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.ELF" ]; then
-        echo "RPCS3 SELF decryption failed: EMAIN.ELF not produced" >&2
-        exit 1
-      fi
-      mkdir -p game
-      cp "$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.ELF" game/EMAIN.ELF
-      echo "EMAIN.ELF ready: $(wc -c < game/EMAIN.ELF) bytes"
+            # 3. Lift the game's PPU code.
+            echo "--- Step 3: Lift game PPU code ---"
+            mkdir -p out recompiled
+            ${python}/bin/python3 ps3recomp/tools/ppu_loader.py game/EMAIN.ELF -o out/ || {
+              echo "ppu_loader failed" >&2
+              exit 1
+            }
 
-      # 4. Lift the game's PPU code.
-      echo "--- Step 4: Lift game PPU code ---"
-      mkdir -p out recompiled
-      ${python}/bin/python3 ps3recomp/tools/ppu_loader.py game/EMAIN.ELF -o out/ || {
-        echo "ppu_loader failed" >&2
-        exit 1
-      }
-      ${python}/bin/python3 ps3recomp/tools/ppu_lifter.py game/EMAIN.ELF \
-        --functions out/EMAIN.functions.json \
-        --hle-stubs out/EMAIN.imports.json \
-        --insn-patches out/EMAIN.insn_patches.json \
-        --output recompiled/ \
-        --chunk-lines 100000 \
-        --code-end 0x10C2208 || {
-        echo "ppu_lifter failed" >&2
-        exit 1
-      }
-      ${python}/bin/python3 tools/post_lift.py recompiled || {
-        echo "post_lift failed" >&2
-        exit 1
-      }
-      ${python}/bin/python3 tools/trainer_post_lift.py recompiled \
-        --bindings tools/native_bindings.json || {
-        echo "trainer_post_lift failed" >&2
-        exit 1
-      }
-      ${python}/bin/python3 tools/optimize_pdi_leaf.py || true
-      ${python}/bin/python3 tools/optimize_pdi_leaves.py || true
+            # Turn RPCS3's GT6 1.22 patches into the port's run-time switches and
+            # insn-patches (tools/rpcs3_patches.py). The scene-interval entries are
+            # port-specific and not part of the RPCS3 patch file, so append them by
+            # hand: they only need the lifter to emit the /* insn patch 0x... */
+            # marker that post_lift.py keys on.
+            ${python}/bin/python3 tools/rpcs3_patches.py ${lib.escapeShellArg (toString rpcs3PatchYml)} --emit || {
+              echo "rpcs3_patches failed" >&2
+              exit 1
+            }
+            ${python}/bin/python3 - <<'PY'
+      import json
+      p = 'out/EMAIN.insn_patches.json'
+      d = json.load(open(p))
+      entries = d.setdefault('patches', [])
+      for addr, orig in (('0x001F9468', '0x38000001'), ('0x001F9470', '0x38000002')):
+          entries.append({'addr': addr, 'orig': orig, 'new': orig,
+                          'guard': 'g_gt6p_scene_interval',
+                          'note': 'GT6 scene interval routing (post_lift)'});
+      json.dump(d, open(p, 'w'), indent=1)
+      PY
+            # Declare the guard used by the appended scene-interval entries.
+            ${python}/bin/python3 - <<'PY'
+      import re
+      p = 'gt6_patches.inc'
+      s = open(p).read()
+      for _g in ('g_gt6p_scene_interval', 'g_gt6p_exposure_scale_fix', 'g_gt6p_no_dof',
+                 'g_gt6p_bloom_all_cameras', 'g_gt6p_no_motion_blur', 'g_gt6p_unlock_fps',
+                 'g_gt6p_no_driver', 'g_gt6p_sharper_mlaa', 'g_gt6p_sharper_mlaa_strong'):
+          if _g not in s:
+              s = s.replace('extern "C" {\n', 'extern "C" {\nint %s = 0;\n' % _g, 1)
+      open(p, 'w').write(s)
+      PY
 
-      echo "=== Pipeline complete ==="
+            ${python}/bin/python3 ps3recomp/tools/ppu_lifter.py game/EMAIN.ELF \
+              --functions out/EMAIN.functions.json \
+              --hle-stubs out/EMAIN.imports.json \
+              --insn-patches out/EMAIN.insn_patches.json \
+              --output recompiled/ \
+              --chunk-lines 100000 \
+              --code-end 0x10C2208 || {
+              echo "ppu_lifter failed" >&2
+              exit 1
+            }
+            ${python}/bin/python3 tools/post_lift.py recompiled || {
+              echo "post_lift failed" >&2
+              exit 1
+            }
+            ${python}/bin/python3 tools/trainer_post_lift.py recompiled \
+              --bindings tools/native_bindings.json || {
+              echo "trainer_post_lift failed" >&2
+              exit 1
+            }
+            ${python}/bin/python3 tools/optimize_pdi_leaf.py || true
+            ${python}/bin/python3 tools/optimize_pdi_leaves.py || true
+
+            echo "=== Pipeline complete ==="
     ''}
   '';
 
@@ -174,7 +219,6 @@ clangStdenv.mkDerivation {
     pkg-config
     python
     makeWrapper
-    ps3dec
     rpcs3
     p7zip
   ];
