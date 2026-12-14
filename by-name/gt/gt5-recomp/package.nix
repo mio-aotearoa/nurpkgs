@@ -243,6 +243,7 @@ stdenv.mkDerivation {
       export PS3RECOMP_VK_GUEST_PROGRAMS=1
       export PS3RECOMP_SPIRV_CACHE="$data/shadercache"
       export VK_DRAW_BATCH=1
+      export VK_DRAW_BATCH_MAX="''${VK_DRAW_BATCH_MAX:-1024}"
       export PS3RECOMP_VK_NO_READBACK=1
       export PS3RECOMP_VK_ASYNC_SHADERS=1
       # A race makes and frees about 900 images a second. Upstream turns the
