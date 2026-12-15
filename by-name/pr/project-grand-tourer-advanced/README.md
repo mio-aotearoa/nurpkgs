@@ -75,8 +75,8 @@ F16C) for the port's sources, the runtime and the lifted PPU and SPU code. The
 instruction set is set by the recipe, not read from the build machine, so the
 result is the same on any x86-64 build host. It needs an x86-64-v3 CPU to run.
 
-`nix run` (and the `GT6Recomp` wrapper) decrypts `EMAIN.ELF` into the store and
-points env roots at store paths — no HOME copies or symlinks of game data:
+`nix run` (and the `GT6Recomp` wrapper) ships decrypted `EMAIN.ELF` in the store
+and points env roots at store paths — no HOME copies or symlinks of game data:
 
 - `PS3_VFS_ROOT` → disc dump (`gt6bces01893`, `GT.VOL` already merged)
 - `PS3_USRDIR_OVERLAY` → store-seeded 1.22 `PDIPFS` (upstream overlay)
@@ -113,8 +113,9 @@ out=$(nix build .#legacyPackages.$(nix eval --raw --impure --expr 'builtins.curr
 "$out"/bin/update-project-grand-tourer-advanced
 ```
 
-Rebase `linux-port.patch` / `main-posix-paths.patch` if the new tag moves the
-touched hunks, then `nix build .#project-grand-tourer-advanced`.
+Rebase `linux-port.patch` / `main-posix-paths.patch` /
+`stubs-param-sfo-vfs.patch` if the new tag moves the touched hunks, then
+`nix build .#project-grand-tourer-advanced`.
 
 ## What is verified
 

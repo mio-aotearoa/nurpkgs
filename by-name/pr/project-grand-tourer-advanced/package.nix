@@ -348,63 +348,63 @@ stdenvNoCC.mkDerivation {
   ];
 
   installPhase = ''
-            runHook preInstall
+    runHook preInstall
 
-            share="$out/share/project-grand-tourer-advanced"
-            mkdir -p "$share/game" "$share/seed" "$out/bin"
+    share="$out/share/project-grand-tourer-advanced"
+    mkdir -p "$share/game" "$share/seed" "$out/bin"
 
-            echo "=== Decrypt EMAIN.SELF for runtime ==="
-            mkdir -p "$TMPDIR/gamedata"
-            if [ -d ${lib.escapeShellArg (toString gameFiles)} ]; then
-              EMAIN_SELF="$(find ${lib.escapeShellArg (toString gameFiles)} -type f -name EMAIN.SELF -print -quit)"
-              if [ -z "$EMAIN_SELF" ]; then
-                echo "EMAIN.SELF not found in game dump" >&2
-                exit 1
-              fi
-              cp "$EMAIN_SELF" "$TMPDIR/gamedata/EMAIN.SELF"
-            else
-              ISO_FILE=${lib.escapeShellArg (toString gameFiles)}
-              ${lib.getExe p7zip} x "$ISO_FILE" \
-                "PS3_GAME/USRDIR/EMAIN.SELF" -o"$TMPDIR/gamedata" || {
-                echo "7z extraction failed" >&2
-                exit 1
-              }
-              if [ ! -f "$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.SELF" ]; then
-                echo "EMAIN.SELF not found after extraction" >&2
-                exit 1
-              fi
-              mv "$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.SELF" "$TMPDIR/gamedata/EMAIN.SELF"
-            fi
+    echo "=== Decrypt EMAIN.SELF for runtime ==="
+    mkdir -p "$TMPDIR/gamedata"
+    if [ -d ${lib.escapeShellArg (toString gameFiles)} ]; then
+      EMAIN_SELF="$(find ${lib.escapeShellArg (toString gameFiles)} -type f -name EMAIN.SELF -print -quit)"
+      if [ -z "$EMAIN_SELF" ]; then
+        echo "EMAIN.SELF not found in game dump" >&2
+        exit 1
+      fi
+      cp "$EMAIN_SELF" "$TMPDIR/gamedata/EMAIN.SELF"
+    else
+      ISO_FILE=${lib.escapeShellArg (toString gameFiles)}
+      ${lib.getExe p7zip} x "$ISO_FILE" \
+        "PS3_GAME/USRDIR/EMAIN.SELF" -o"$TMPDIR/gamedata" || {
+        echo "7z extraction failed" >&2
+        exit 1
+      }
+      if [ ! -f "$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.SELF" ]; then
+        echo "EMAIN.SELF not found after extraction" >&2
+        exit 1
+      fi
+      mv "$TMPDIR/gamedata/PS3_GAME/USRDIR/EMAIN.SELF" "$TMPDIR/gamedata/EMAIN.SELF"
+    fi
 
-            export HOME="$TMPDIR/rpcs3home"
-            mkdir -p "$HOME"
-            printf '9FF234B190B48AFE5AD0D89BBC864724\n' | env TMPDIR=/tmp ${lib.getExe rpcs3} --decrypt \
-              "$TMPDIR/gamedata/EMAIN.SELF" || true
-            if [ ! -f "$TMPDIR/gamedata/EMAIN.elf" ]; then
-              echo "RPCS3 SELF decryption failed: EMAIN.elf not produced" >&2
-              exit 1
-            fi
-            cp "$TMPDIR/gamedata/EMAIN.elf" "$share/game/EMAIN.ELF"
+    export HOME="$TMPDIR/rpcs3home"
+    mkdir -p "$HOME"
+    printf '9FF234B190B48AFE5AD0D89BBC864724\n' | env TMPDIR=/tmp ${lib.getExe rpcs3} --decrypt \
+      "$TMPDIR/gamedata/EMAIN.SELF" || true
+    if [ ! -f "$TMPDIR/gamedata/EMAIN.elf" ]; then
+      echo "RPCS3 SELF decryption failed: EMAIN.elf not produced" >&2
+      exit 1
+    fi
+    cp "$TMPDIR/gamedata/EMAIN.elf" "$share/game/EMAIN.ELF"
 
-            echo "=== Seed PDIPFS from official 1.22 update ==="
-            mkdir -p "$TMPDIR/gt6upd"
-            ${python}/bin/python3 ${pkgExtract} ${lib.escapeShellArg (toString updatePkg)} "$TMPDIR/gt6upd" >/dev/null
-            pdipfs="$(find "$TMPDIR/gt6upd" -type d -path '*/TPPS-01.22/PDIPFS' -print -quit)"
-            if [ -z "$pdipfs" ]; then
-              echo "1.22 update contains no TPPS-01.22/PDIPFS" >&2
-              exit 1
-            fi
-            cp -a "$pdipfs" "$share/seed/PDIPFS"
-            test -f "$share/seed/PDIPFS/K/4D" || {
-              echo "seed PDIPFS missing K/4D" >&2
-              exit 1
-            }
+    echo "=== Seed PDIPFS from official 1.22 update ==="
+    mkdir -p "$TMPDIR/gt6upd"
+    ${python}/bin/python3 ${pkgExtract} ${lib.escapeShellArg (toString updatePkg)} "$TMPDIR/gt6upd" >/dev/null
+    pdipfs="$(find "$TMPDIR/gt6upd" -type d -path '*/TPPS-01.22/PDIPFS' -print -quit)"
+    if [ -z "$pdipfs" ]; then
+      echo "1.22 update contains no TPPS-01.22/PDIPFS" >&2
+      exit 1
+    fi
+    cp -a "$pdipfs" "$share/seed/PDIPFS"
+    test -f "$share/seed/PDIPFS/K/4D" || {
+      echo "seed PDIPFS missing K/4D" >&2
+      exit 1
+    }
 
-        # Shebang must start at column 0 (this launcher is not wrapProgram'd).
-        # Readonly game bytes stay in the nix store (VFS dump + PS3_USRDIR_OVERLAY
-        # for PDIPFS). HOME only holds writable saves — no copies or symlinks of
-        # PARAM.SFO / PDIPFS / GT.VOL.
-        cat > "$out/bin/GT6Recomp" <<'LAUNCHER'
+    # Shebang must start at column 0 (this launcher is not wrapProgram'd).
+    # Readonly game bytes stay in the nix store (VFS dump + PS3_USRDIR_OVERLAY
+    # for PDIPFS). HOME only holds writable saves — no copies or symlinks of
+    # PARAM.SFO / PDIPFS / GT.VOL.
+    cat > "$out/bin/GT6Recomp" <<'LAUNCHER'
     #!${stdenvNoCC.shell}
     set -eu
     data="''${XDG_DATA_HOME:-$HOME/.local/share}/project-grand-tourer-advanced"
@@ -422,9 +422,9 @@ stdenvNoCC.mkDerivation {
     fi
     exec ${lib.escapeShellArg "${unwrapped}/bin/GT6Recomp"} "$@"
     LAUNCHER
-        chmod +x "$out/bin/GT6Recomp"
+    chmod +x "$out/bin/GT6Recomp"
 
-            runHook postInstall
+    runHook postInstall
   '';
 
   passthru = {
