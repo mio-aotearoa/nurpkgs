@@ -70,9 +70,9 @@ impl ReadingStore {
         tx.commit()
     }
 
-    /// Store a batch of card log points. Rows with the same value for the same
-    /// header within `window` seconds of an existing row are skipped, so a
-    /// repeated dump with slightly shifted times does not add duplicates.
+    /// Store card log-dump points. A row is skipped when the DB already has the
+    /// same numeric value for that header within `window` seconds (the card's
+    /// 10-minute sample step), including data loaded earlier from SQLite.
     fn add_dumped_readings(
         &self,
         ts: f64,
@@ -85,12 +85,7 @@ impl ReadingStore {
             if header.is_empty() || !is_valid_value(header, value) {
                 continue;
             }
-            let duplicate: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM readings WHERE header=?1 AND value=?2 AND ABS(timestamp-?3) < ?4)",
-                params![header, value, ts, window],
-                |row| row.get(0),
-            )?;
-            if duplicate {
+            if is_near_duplicate_reading(&tx, header, value, ts, window)? {
                 continue;
             }
             tx.execute(
@@ -236,6 +231,31 @@ impl ReadingStore {
         }
         Ok(out)
     }
+}
+
+/// True when `readings` already has the same numeric value for `header` with a
+/// timestamp closer than `window` seconds. Compares as REAL so "500" and
+/// "500.0" match against data already loaded from the database.
+fn is_near_duplicate_reading(
+    conn: &Connection,
+    header: &str,
+    value: &str,
+    ts: f64,
+    window: f64,
+) -> rusqlite::Result<bool> {
+    let Ok(number) = value.trim().parse::<f64>() else {
+        return Ok(false);
+    };
+    conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM readings
+            WHERE header = ?1
+              AND ABS(timestamp - ?2) < ?3
+              AND CAST(value AS REAL) = ?4
+        )",
+        params![header, ts, window, number],
+        |row| row.get(0),
+    )
 }
 
 /// Reject values a CO2 card sensor cannot really produce, such as 0 ppm CO2
@@ -2312,6 +2332,37 @@ mod tests {
         assert_eq!(points[0].timestamp, 1_000.);
         assert_eq!(points[1].timestamp, 1_540.);
         assert_eq!(points[2].timestamp, 1_600.);
+    }
+
+    #[test]
+    fn full_card_log_dedupes_against_numeric_matches_already_in_the_database() {
+        let store = ReadingStore::in_memory();
+        // Already loaded from a previous session / live ATI reading.
+        add(&store, 1_200_000., "CO2", "500");
+        add(&store, 1_200_000., "HUMIDITY", "40.0");
+        let headers = ["CO2".to_string(), "HUMIDITY".to_string()];
+        // Same numbers, different text form, 3 minutes off the stored time.
+        store
+            .add_dumped_readings(
+                1_200_180.,
+                &headers,
+                &["500.0".to_string(), "40".to_string()],
+                LOG_DUMP_STEP_SECS,
+            )
+            .unwrap();
+        assert_eq!(store.read_points("CO2", 0., 2_000_000.).len(), 1);
+        assert_eq!(store.read_points("HUMIDITY", 0., 2_000_000.).len(), 1);
+        // A real new sample past the 10-minute window is kept.
+        store
+            .add_dumped_readings(
+                1_200_600.,
+                &headers,
+                &["500".to_string(), "41".to_string()],
+                LOG_DUMP_STEP_SECS,
+            )
+            .unwrap();
+        assert_eq!(store.read_points("CO2", 0., 2_000_000.).len(), 2);
+        assert_eq!(store.read_points("HUMIDITY", 0., 2_000_000.).len(), 2);
     }
 
     #[test]
