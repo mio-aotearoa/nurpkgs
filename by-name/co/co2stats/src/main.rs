@@ -348,8 +348,9 @@ const CARD_COMMANDS: [(&str, &str); 9] = [
 /// The card stores one sample every 10 minutes.
 const LOG_DUMP_STEP_SECS: f64 = 600.0;
 
-/// Ask the card for its whole retained log on startup. The card returns only
-/// the points it still keeps when the requested span is longer.
+/// Ask the card for its whole retained log on connect. The onboard buffer is a
+/// rolling ~3 days at 10-minute samples; requesting this span dumps everything
+/// the card still has.
 const CARD_LOG_WINDOW_SECS: i64 = 3 * 24 * 3600;
 
 /// Snap dump times to the 10-minute grid so a repeated dump produces the same
@@ -489,6 +490,9 @@ struct Co2StatsView {
     log_dump_active: bool,
     log_dump_times: Option<LogDumpTimes>,
     recovery_pending: bool,
+    /// Set on connect; cleared once `AT+LOG=` for the full card buffer is sent
+    /// after identity and HEADER are ready (so dump rows are not dropped).
+    pending_full_card_log: bool,
     last_heartbeat: f64,
     last_refresh_check: f64,
     log_request_deadline: Option<f64>,
@@ -544,6 +548,7 @@ impl Co2StatsView {
             log_dump_active: false,
             log_dump_times: None,
             recovery_pending: false,
+            pending_full_card_log: false,
             last_heartbeat: now_secs(),
             last_refresh_check: 0.0,
             log_request_deadline: None,
@@ -653,21 +658,37 @@ impl Co2StatsView {
         self.serial_tx = Some(command_tx);
         thread::spawn(move || run_serial(port, &stop, &tx, &command_rx));
 
-        // Ask the card to identify itself before we accept its readings.
+        // Identify, then schema (`?`), then dump the full onboard log once both
+        // are ready so every stored sample can be attributed to a HEADER column.
         self.identity_pending = true;
         self.identity_deadline = Some(now_secs() + 5.0);
         self.pending_readings.clear();
+        self.pending_full_card_log = true;
         self.send_serial("ATI");
         self.send_serial("?");
-        self.request_card_log_on_connect();
         cx.notify();
     }
 
-    fn request_card_log_on_connect(&mut self) {
+    /// Request every sample still retained on the card (~3 days at 10 minutes).
+    fn request_full_card_log(&mut self) {
         if !self.connected {
             return;
         }
+        self.pending_full_card_log = false;
+        self.status_message = Some("Reading all stored card data…".into());
         self.start_log_recovery(CARD_LOG_WINDOW_SECS);
+    }
+
+    /// After connect: wait for identity + HEADER, then pull the full card log.
+    fn maybe_request_full_card_log(&mut self) {
+        if !self.pending_full_card_log
+            || !self.connected
+            || self.identity_pending
+            || !self.serial_schema_ready
+        {
+            return;
+        }
+        self.request_full_card_log();
     }
 
     fn disconnect_serial(&mut self, cx: &mut Context<Self>) {
@@ -685,6 +706,7 @@ impl Co2StatsView {
         self.log_dump_active = false;
         self.log_dump_times = None;
         self.recovery_pending = false;
+        self.pending_full_card_log = false;
         self.log_request_deadline = None;
         cx.notify();
     }
@@ -778,6 +800,7 @@ impl Co2StatsView {
                 for (ts, line) in pending {
                     self.process_line_at(&line, ts);
                 }
+                self.maybe_request_full_card_log();
             }
             return;
         }
@@ -790,6 +813,13 @@ impl Co2StatsView {
             self.log_dump_times = None;
             self.recovery_pending = false;
             self.log_request_deadline = None;
+            if self
+                .status_message
+                .as_deref()
+                .is_some_and(|msg| msg.starts_with("Reading all stored card data"))
+            {
+                self.status_message = None;
+            }
             return;
         }
         if cmd.starts_with("LOG:") {
@@ -838,6 +868,7 @@ impl Co2StatsView {
                     self.active_header = values.iter().find(|header| !header.is_empty()).cloned();
                 }
                 self.pending_command = None;
+                self.maybe_request_full_card_log();
             }
             Some("PREFIX") => {
                 self.prefixes = values.clone();
@@ -906,21 +937,23 @@ impl Co2StatsView {
     }
 
     fn store_log_dump_line(&mut self, values: &[String]) {
+        if !self.serial_schema_ready || values.len() != self.headers.len() {
+            self.log("! Ignored log reading before HEADER was ready");
+            return;
+        }
         let Some(times) = self.log_dump_times.as_mut() else {
             return;
         };
         let timestamp = times.take();
         self.log_request_deadline = Some(now_secs() + 20.0);
-        if self.serial_schema_ready && values.len() == self.headers.len() {
-            let values = self.clean_values(values);
-            if let Err(error) = self.store.add_dumped_readings(
-                timestamp,
-                &self.headers,
-                &values,
-                LOG_DUMP_STEP_SECS,
-            ) {
-                self.status_message = Some(format!("Could not save reading: {error}"));
-            }
+        let values = self.clean_values(values);
+        if let Err(error) = self.store.add_dumped_readings(
+            timestamp,
+            &self.headers,
+            &values,
+            LOG_DUMP_STEP_SECS,
+        ) {
+            self.status_message = Some(format!("Could not save reading: {error}"));
         }
     }
 
@@ -1816,6 +1849,7 @@ mod tests {
             log_dump_active: false,
             log_dump_times: None,
             recovery_pending: false,
+            pending_full_card_log: false,
             last_heartbeat: 0.0,
             last_refresh_check: 0.0,
             log_request_deadline: None,
@@ -2180,13 +2214,40 @@ mod tests {
     }
 
     #[test]
-    fn startup_requests_the_whole_card_log_even_with_recent_data() {
+    fn connect_requests_full_card_log_only_after_identity_and_header() {
+        let store = Arc::new(ReadingStore::in_memory());
+        let (tx, rx) = mpsc::channel();
+        let mut view = test_view(store.clone());
+        view.serial_tx = Some(tx);
+        view.pending_full_card_log = true;
+        add(&store, now_secs(), "CO2", "500");
+
+        // Schema alone is not enough while identity is still pending.
+        view.identity_pending = true;
+        view.process_line("HEADER:");
+        view.process_line("CO2,HUMIDITY,TEMPERATURE");
+        assert!(rx.try_recv().is_err());
+        assert!(view.pending_full_card_log);
+
+        view.process_line("CO2 Card Prototype 1.0");
+        assert!(!view.identity_pending);
+        assert!(!view.pending_full_card_log);
+        assert_eq!(
+            rx.try_recv().unwrap(),
+            format!("AT+LOG={CARD_LOG_WINDOW_SECS}")
+        );
+        assert!(view.expecting_log_dump);
+        assert!(view.recovery_pending);
+    }
+
+    #[test]
+    fn request_full_card_log_dumps_everything_even_with_recent_local_data() {
         let store = Arc::new(ReadingStore::in_memory());
         let (tx, rx) = mpsc::channel();
         let mut view = view_with_schema(&store);
         view.serial_tx = Some(tx);
         add(&store, now_secs(), "CO2", "500");
-        view.request_card_log_on_connect();
+        view.request_full_card_log();
         assert_eq!(
             rx.try_recv().unwrap(),
             format!("AT+LOG={CARD_LOG_WINDOW_SECS}")
