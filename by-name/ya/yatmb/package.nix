@@ -30,20 +30,20 @@
 }:
 
 let
-  version = "0.6.2";
+  version = "0.6.3";
 
   src = fetchFromGitHub {
     owner = "STS78721";
     repo = "YATMB";
     tag = version;
-    hash = "sha256-dL8NvShDOq79xd9D0KJkQco4Mn/b6tUZQ0zG9V2b5QY=";
+    hash = "sha256-E10XM0JAikligjT7ziD9o3rsTkE8vENfYbr5hwcpfo8=";
   };
 
   rustTools = rustPlatform.buildRustPackage {
     pname = "yatmb-tools";
     inherit src version;
 
-    cargoHash = "sha256-aHQaB+02/C9H5il4WilpISABNkR8fIXgTWqKs9Zz6Eo=";
+    cargoHash = "sha256-/ggkRfaNKS0tcpwQPouH4fSpr6OCrBep/BT1In7VM0g=";
 
     cargoBuildFlags = [
       "-p"
