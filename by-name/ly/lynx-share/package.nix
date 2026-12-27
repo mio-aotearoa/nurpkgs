@@ -8,6 +8,7 @@
   pkg-config,
   alsa-lib,
   curl,
+  glib,
   fontconfig,
   freetype,
   libGL,
@@ -27,13 +28,12 @@
   rcodesign,
   python3,
   nix,
-  nix-update,
   git,
   writeShellApplication,
 }:
 
 let
-  version = "0.1.35-unstable-2026-12-22";
+  version = "0.1.35.1-beta";
 
   # LYNX applies a large compatibility patch set to JUCE 8.0.4's sources.
   juceVersion = "8.0.4";
@@ -60,6 +60,7 @@ let
   linuxBuildInputs = [
     alsa-lib
     curl
+    glib
     fontconfig
     freetype
     libGL
@@ -82,8 +83,8 @@ stdenv.mkDerivation (finalAttrs: {
   src = fetchFromGitHub {
     owner = "Ka1-S";
     repo = "LYNX-SHARE";
-    rev = "29ca6cf5d7ea88e93e0cdb68c21b47e5a0ef1852";
-    hash = "sha256-o+/yo7SayiA/hTYewjvsHqmGuselLSK2l+RKt2i1zBg=";
+    tag = "v${version}";
+    hash = "sha256-la+Gk4Yi7jWnG+sJL6byk+Hr6k1cNXkO9plfG0a0B9k=";
   };
 
   nativeBuildInputs = [
@@ -196,7 +197,6 @@ stdenv.mkDerivation (finalAttrs: {
     runtimeInputs = [
       python3
       nix
-      nix-update
       git
     ];
     text = ''
@@ -215,7 +215,7 @@ stdenv.mkDerivation (finalAttrs: {
     '';
     homepage = "https://lynx-share.com";
     downloadPage = "https://github.com/Ka1-S/LYNX-SHARE/releases";
-    changelog = "https://github.com/Ka1-S/LYNX-SHARE/blob/${finalAttrs.src.rev}/CHANGELOG.md";
+    changelog = "https://github.com/Ka1-S/LYNX-SHARE/blob/v${version}/CHANGELOG.md";
     license = lib.licenses.agpl3Plus;
     sourceProvenance = [ lib.sourceTypes.fromSource ];
     platforms = [
