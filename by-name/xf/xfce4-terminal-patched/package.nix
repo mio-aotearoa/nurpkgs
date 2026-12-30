@@ -4,8 +4,6 @@
 }:
 
 xfce4-terminal.overrideAttrs (oldAttrs: {
-  pname = "xfce4-terminal-patched";
-
   patches = (oldAttrs.patches or [ ]) ++ [
     (fetchpatch {
       name = "Add Set Title to the tab context menu";
