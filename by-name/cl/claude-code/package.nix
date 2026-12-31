@@ -3,6 +3,7 @@
   stdenv,
   fetchurl,
   bun,
+  prettier,
   ripgrep,
   alsa-lib,
   patchelf,
@@ -14,14 +15,41 @@
 
 # Claude Code is closed source and upstream publishes no source tree or build
 # script, only the npm package. Up to 2.1.112 that package shipped the JavaScript
-# bundle (cli.js) that Anthropic builds into the CLI, so it can be rebuilt here
-# with Bun's own compiler. 2.1.113 and later ship only precompiled Bun AOT
-# binaries (machine code, no JavaScript or bytecode), which cannot be compiled
-# from source; the update script therefore stays on the newest npm release that
-# still contains cli.js.
+# bundle (cli.js) that Anthropic builds into the CLI, so it can be unminified here
+# and then rebuilt with Bun's own compiler. 2.1.113 and later ship only precompiled
+# Bun AOT binaries (machine code, no JavaScript or bytecode), which cannot be
+# compiled from source; the update script therefore stays on the newest npm
+# release that still contains cli.js.
 let
+  version = "2.1.112";
+  src = fetchurl {
+    url = "https://registry.npmjs.org/@anthropic-ai/claude-code/-/claude-code-${version}.tgz";
+    hash = "sha256-hDeZaepToOX9IxqPd96+THyxfdlx9ICdENM/muyl3gk=";
+  };
+
   nodeArch = if stdenv.hostPlatform.isAarch64 then "arm64" else "x64";
   nodePlatform = if stdenv.hostPlatform.isLinux then "linux" else "darwin";
+
+  # Automatically unminify the bundled cli.js into readable JavaScript.
+  # Mangled identifiers stay as they are (they cannot be reversed
+  # automatically), but whitespace and layout are expanded.
+  deobfuscated = stdenv.mkDerivation {
+    pname = "claude-code-deobfuscated";
+    inherit version src;
+    nativeBuildInputs = [ prettier ];
+
+    buildPhase = ''
+      runHook preBuild
+      prettier --no-config --log-level warn cli.js > cli.js.unminified
+      runHook postBuild
+    '';
+
+    installPhase = ''
+      runHook preInstall
+      install -Dm644 cli.js.unminified $out/cli.js
+      runHook postInstall
+    '';
+  };
 
   updateScript = writeShellApplication {
     name = "update-claude-code";
@@ -37,12 +65,7 @@ let
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "claude-code";
-  version = "2.1.112";
-
-  src = fetchurl {
-    url = "https://registry.npmjs.org/@anthropic-ai/claude-code/-/claude-code-${finalAttrs.version}.tgz";
-    hash = "sha256-hDeZaepToOX9IxqPd96+THyxfdlx9ICdENM/muyl3gk=";
-  };
+  inherit version src;
 
   nativeBuildInputs = [
     bun
@@ -52,6 +75,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   buildPhase = ''
     runHook preBuild
+    cp ${deobfuscated}/cli.js cli.js
     export BUN_INSTALL_CACHE_DIR=$(mktemp -d)
     bun build cli.js --compile --outfile claude
     runHook postBuild
@@ -93,7 +117,10 @@ stdenv.mkDerivation (finalAttrs: {
 
   doCheck = false;
 
-  passthru.updateScript = updateScript;
+  passthru = {
+    inherit deobfuscated;
+    inherit updateScript;
+  };
 
   meta = {
     description = "Agentic coding tool that lives in your terminal";
